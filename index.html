@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Cockpit">
+<meta name="theme-color" content="#0b1220">
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230b1220'/%3E%3Cpath d='M18 68 L40 44 L56 58 L82 28' stroke='%2334d399' stroke-width='9' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<title>Cockpit Patrimonio</title>
+<style>
+:root{--bg:#0b1220;--card:#121a2b;--card2:#18223a;--line:#243049;--tx:#e8edf7;--mu:#8b98b3;--ac:#34d399;--ng:#f87171;--bl:#60a5fa;--am:#fbbf24;--vi:#a78bfa}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(70px + env(safe-area-inset-bottom)) env(safe-area-inset-left)}
+.wrap{max-width:1100px;margin:0 auto;padding:14px}
+h1{font-size:15px;margin:0;color:var(--mu);font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
+.pill{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--card2);color:var(--mu);border:1px solid var(--line)}
+.pill.live{color:var(--ac);border-color:#1f6f55}.pill.warn{color:var(--am);border-color:#7a5b12}
+.hero{background:linear-gradient(135deg,#16233f,#0f2a2a);border:1px solid var(--line);border-radius:20px;padding:20px;margin-bottom:12px}
+.hero .big{font-size:38px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.hero .sub{color:var(--mu);font-size:13px}
+.grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
+.card .l{font-size:12px;color:var(--mu);text-transform:uppercase;letter-spacing:.05em}
+.card .v{font-size:21px;font-weight:650;margin-top:3px;font-variant-numeric:tabular-nums}
+.pos{color:var(--ac)}.neg{color:var(--ng)}.mu{color:var(--mu)}
+.two{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-bottom:12px}
+.card h2{font-size:14px;margin:0 0 10px;color:var(--mu);font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{color:var(--mu);font-weight:600;font-size:12px;cursor:pointer;position:sticky;top:0;background:var(--card)}
+th:first-child,td:first-child{text-align:left}
+td.nm{white-space:normal;min-width:190px;max-width:230px}
+.scroll{overflow-x:auto;max-height:70vh;overflow-y:auto}
+.tabs{position:fixed;left:0;right:0;bottom:0;display:flex;background:#0d1526ee;backdrop-filter:blur(10px);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+.tabs button{flex:1;background:none;border:0;color:var(--mu);padding:11px 2px 10px;font-size:11.5px}
+.tabs button.on{color:var(--ac);font-weight:700}
+button.btn,select,input,textarea{background:var(--card2);color:var(--tx);border:1px solid var(--line);border-radius:10px;padding:9px 12px;font:inherit}
+button.btn{cursor:pointer}button.btn.p{background:var(--ac);color:#04251a;border:0;font-weight:700}
+button.btn.d{color:var(--ng)}
+input[type=text],input[type=password],input[type=search],input[type=number]{width:100%}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.legend{display:flex;flex-direction:column;gap:6px;font-size:13px}
+.legend div{display:flex;justify-content:space-between;gap:10px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.bar{height:8px;border-radius:5px;background:var(--bl)}
+.lock{max-width:380px;margin:12vh auto;text-align:center}
+.lock .card{padding:22px}
+.msg{font-size:13px;padding:9px 12px;border-radius:10px;background:var(--card2);margin:8px 0}
+.msg.ok{color:var(--ac)}.msg.er{color:var(--ng)}
+small{color:var(--mu)}
+ul.fl{margin:6px 0 0 18px;padding:0;color:var(--am);font-size:13px}
+.cw{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+/* ===== ENGINE: parsing, ledger, posizioni, KPI (nessuna dipendenza) ===== */
+const Engine = (() => {
+  const EPS = 1e-6;
+  const num = s => { if (s == null) return 0; s = String(s).trim(); if (!s) return 0; return parseFloat(s.replace(/\./g, '').replace(',', '.')) || 0; };
+
+  function parseCSV(text) {
+    text = text.replace(/^\uFEFF/, '');
+    const first = text.split(/\r?\n/, 1)[0];
+    const sep = (first.match(/;/g) || []).length >= (first.match(/,/g) || []).length ? ';' : ',';
+    const rows = []; let row = [], cur = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+      else if (c === '"') q = true;
+      else if (c === sep) { row.push(cur); cur = ''; }
+      else if (c === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; }
+      else if (c !== '\r') cur += c;
+    }
+    if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+    const head = rows.shift().map(h => h.trim());
+    return rows.filter(r => r.length > 3).map(r => { const o = {}; head.forEach((h, i) => o[h] = (r[i] ?? '').trim()); return o; });
+  }
+
+  function normalize(r) {
+    return { date: r.date, time: r.time || '', status: r.status, ref: r.reference, desc: r.description, asset: r.assetType,
+      type: r.type, isin: r.isin || '', shares: num(r.shares), price: num(r.price), amount: num(r.amount),
+      fee: num(r.fee), tax: num(r.tax), cur: r.currency || 'EUR' };
+  }
+  const keyOf = t => [t.ref, t.date, t.time, t.type, t.isin, t.shares, t.amount].join('|');
+
+  function mergeTx(existing, rows) {
+    const seen = new Set(existing.map(keyOf)); let added = 0, skipped = 0;
+    for (const r of rows) { const t = normalize(r); if (!t.date || !t.type) continue; const k = keyOf(t); if (seen.has(k)) { skipped++; continue; } seen.add(k); existing.push(t); added++; }
+    existing.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+    return { added, skipped };
+  }
+
+  function classify(name) {
+    const n = (name || '').toLowerCase();
+    if (/overnight|ultrashort|ultra short|money market|monetario|€str|estr/.test(n)) return 'Liquidità (monetari)';
+    if (/\b(bond|govt|treasury|obbligaz|aggregate|corporate)\b/.test(n)) return 'Obbligazionario';
+    if (/brent|crude|gold|silver|oro\b|physical|commodit|copper|uranium|wisdomtree|etc\b/.test(n) && !/bond/.test(n)) return 'Materie prime (ETC)';
+    if (/\((acc|dist)\)|\betf\b|ucits|ishares|xtrackers|amundi|spdr|vaneck|invesco|lyxor|vanguard|global x/.test(n)) return 'ETF azionari';
+    return 'Azioni singole';
+  }
+
+  function compute(txs) {
+    const sec = txs.filter(t => t.status === 'Executed' && t.asset === 'Security' && t.isin);
+    const cashRows = txs.filter(t => t.status === 'Executed' && t.asset === 'Cash');
+    const P = {}; const flags = []; let realized = 0;
+    const get = isin => P[isin] || (P[isin] = { isin, name: '', shares: 0, cost: 0, lastPx: 0, lastDate: '', buys: 0, firstDate: '', realized: 0, trShares: 0, trAmt: 0, trPx: 0, trDate: '' });
+    const caKey = t => t.date + '|' + (t.ref || '').replace(/^CANCEL-/, '').replace(/_1$/, '');
+    const caGroups = {}, done = new Set();
+    for (const t of sec) if (t.type === 'Corporate action') (caGroups[caKey(t)] = caGroups[caKey(t)] || []).push(t);
+    for (const t of sec) {
+      const p = get(t.isin);
+      if (t.type !== 'Corporate action' && t.type !== 'Security transfer' && t.desc && !/^CANCEL|^CORR/.test(t.ref || '')) p.name = t.desc;
+      if (!p.name && t.desc) p.name = t.desc;
+      if (t.type === 'Buy' || t.type === 'Savings plan') {
+        p.shares += t.shares; p.cost += -t.amount; p.buys++; if (!p.firstDate) p.firstDate = t.date;
+        if (t.price > 0 && t.date >= p.lastDate) { p.lastPx = t.price; p.lastDate = t.date; }
+      } else if (t.type === 'Sell') {
+        const q = Math.abs(t.shares); const avg = p.shares > EPS ? p.cost / p.shares : 0; const c = avg * q;
+        p.shares -= q; p.cost -= c; const gain = t.amount - c; p.realized += gain; realized += gain;
+        if (t.price > 0 && t.date >= p.lastDate) { p.lastPx = t.price; p.lastDate = t.date; }
+        if (p.shares < -EPS) flags.push(`Vendita eccede posizione: ${p.name}`);
+      } else if (t.type === 'Corporate action') {
+        const gk = caKey(t); if (done.has(gk)) continue; done.add(gk);
+        const g = caGroups[gk], neg = g.filter(x => x.shares < 0), pos = g.filter(x => x.shares > 0);
+        if (neg.length && pos.length) { // split/raggruppamento/cambio ISIN: il costo segue i titoli
+          let pool = 0; const out = {};
+          for (const x of neg) out[x.isin] = (out[x.isin] || 0) + Math.abs(x.shares);
+          for (const [i, q] of Object.entries(out)) { const pp = get(i); const c = pp.shares > EPS ? pp.cost * Math.min(1, q / pp.shares) : 0; pp.cost -= c; pp.shares -= q; pool += c; }
+          const tot = pos.reduce((a, x) => a + x.shares, 0);
+          for (const x of pos) { const pp = get(x.isin); pp.shares += x.shares; pp.cost += pool * x.shares / tot; if (!pp.name) pp.name = x.desc; if (!pp.firstDate) pp.firstDate = x.date; }
+        } else { for (const x of g) get(x.isin).shares += x.shares; }
+      } else if (t.type === 'Security transfer') {
+        p.trShares += t.shares; p.trAmt += t.shares > 0 ? t.amount : -t.amount; p.trPx = t.price > 0 ? t.price : p.trPx; p.trDate = t.date;
+        if (t.price > 0 && t.date >= p.lastDate) { p.lastPx = t.price; p.lastDate = t.date; }
+      }
+    }
+    for (const p of Object.values(P)) {
+      if (Math.abs(p.trShares) > EPS) {
+        p.shares += p.trShares; if (p.trShares > 0) p.cost += p.trAmt;
+        flags.push(`Trasferimento non bilanciato: ${p.name} (${p.trShares}) — verifica il costo di carico`);
+      }
+    }
+    const positions = Object.values(P).filter(p => Math.abs(p.shares) > EPS).map(p => ({ ...p, cls: classify(p.name), avgCost: p.cost / p.shares }));
+
+    let cash = 0, income = {}, interest = {}, fees = 0, taxes = 0, flows = [];
+    const events = [...cashRows, ...sec.filter(t => ['Buy', 'Savings plan', 'Sell'].includes(t.type))];
+    for (const t of events) cash += t.amount;
+    for (const t of cashRows) {
+      const y = t.date.slice(0, 4);
+      if (t.type === 'Distribution') income[y] = (income[y] || 0) + t.amount;
+      else if (t.type === 'Interest') interest[y] = (interest[y] || 0) + t.amount;
+      else if (t.type === 'Fee') fees += t.amount; else if (t.type === 'Taxes') taxes += t.amount;
+      else if (['Deposit', 'Cash Transfer In', 'Cash Transfer Out', 'Withdrawal'].includes(t.type)) flows.push({ date: t.date, type: t.type, amount: t.amount });
+    }
+    const used = new Set();
+    flows.forEach((f, i) => { if (f.type === 'Cash Transfer In') { const j = flows.findIndex((g, k) => !used.has(k) && k !== i && g.type === 'Cash Transfer Out' && g.date === f.date && Math.abs(g.amount + f.amount) < 0.005); if (j >= 0) { used.add(i); used.add(j); } } });
+    const ext = flows.filter((f, i) => !used.has(i)).sort((a, b) => a.date.localeCompare(b.date));
+    let cum = 0; const contrib = ext.map(f => { cum += f.amount; return { date: f.date, cum }; });
+    const distTax = cashRows.filter(t => t.type === 'Distribution').reduce((s, t) => s + t.tax, 0);
+    const posCost = positions.reduce((a, p) => a + p.cost, 0);
+    const recon = cum + Object.values(income).reduce((a, b) => a + b, 0) + Object.values(interest).reduce((a, b) => a + b, 0) + fees + taxes + realized - posCost - cash;
+    const dates = txs.map(t => t.date).sort();
+    return { recon, posCost, positions, cash, income, interest, fees, taxes, distTax, realized, netContrib: cum, contrib, flows: ext, flags, period: [dates[0], dates[dates.length - 1]], nTx: txs.length };
+  }
+
+  function valuate(res, live, manual, classOv) {
+    let total = 0, cost = 0, dayPL = 0;
+    const rows = res.positions.map(p => {
+      const lv = live[p.isin], mn = manual[p.isin];
+      let px = p.lastPx, src = 'file', ts = p.lastDate;
+      if (!(px > 0)) { px = p.cost / p.shares; src = 'costo (prezzo n/d)'; ts = ''; }
+      if (mn) { px = mn.price; src = 'manuale'; ts = mn.date; }
+      if (lv && lv.price) { px = lv.price; src = 'live'; ts = lv.time; }
+      const value = px * p.shares, pl = value - p.cost;
+      const cls = classOv[p.isin] || p.cls;
+      total += value; cost += p.cost;
+      if (lv && lv.prevClose) dayPL += (lv.price - lv.prevClose) * p.shares;
+      return { ...p, px, src, ts, value, pl, plPct: p.cost > 0 ? pl / p.cost : 0, cls };
+    }).sort((a, b) => b.value - a.value);
+    rows.forEach(r => r.weight = total ? r.value / total : 0);
+    return { rows, total, cost, pl: total - cost, dayPL };
+  }
+  return { parseCSV, normalize, mergeTx, compute, valuate, classify, num };
+})();
+
+
+</script>
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const eur = (n, d = 0) => (n < 0 ? '−' : '') + Math.abs(n).toLocaleString('it-IT', { style: 'currency', currency: 'EUR', minimumFractionDigits: d, maximumFractionDigits: d });
+const pct = (n, d = 1) => (n >= 0 ? '+' : '−') + Math.abs(n * 100).toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d }) + '%';
+const cc = n => n >= 0 ? 'pos' : 'neg';
+const COLORS = ['#34d399', '#60a5fa', '#a78bfa', '#fbbf24', '#f472b6', '#22d3ee', '#fb923c', '#94a3b8'];
+
+const b64 = u => { const a = new Uint8Array(u); let s = ''; for (let i = 0; i < a.length; i += 8192) s += String.fromCharCode.apply(null, a.subarray(i, i + 8192)); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const enc = new TextEncoder(), dec = new TextDecoder();
+async function deriveKey(pass, salt) {
+  const km = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256' }, km, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function encrypt(obj, key, salt) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(obj)));
+  return JSON.stringify({ v: 1, salt: b64(salt), iv: b64(iv), data: b64(ct) });
+}
+async function decryptBlob(blob, pass) {
+  const o = JSON.parse(blob); const salt = unb64(o.salt); const key = await deriveKey(pass, salt);
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(o.iv) }, key, unb64(o.data));
+  return { state: JSON.parse(dec.decode(pt)), key, salt };
+}
+const LS = 'cockpit.enc.v1';
+let S = null, KEY = null, SALT = null, tab = 'home', sortK = 'value', sortD = -1, q = '', refreshing = false, msg = null;
+let saveT = null;
+function save() { clearTimeout(saveT); saveT = setTimeout(async () => { try { localStorage.setItem(LS, await encrypt(S, KEY, SALT)); } catch (e) { flash('Errore salvataggio: ' + e.message, 'er'); } }, 80); }
+function flash(t, k = 'ok') { msg = { t, k }; render(); setTimeout(() => { if (msg && msg.t === t) { msg = null; render(); } }, 6000); }
+const emptyState = () => ({ v: 1, txs: [], settings: { proxy: '', symOv: {}, classOv: {}, manual: {} }, live: {}, liveAt: 0 });
+
+async function refreshPrices(auto) {
+  const proxy = (S.settings.proxy || '').trim().replace(/\/$/, '');
+  if (!proxy || refreshing) return; refreshing = true; render();
+  try {
+    const res = Engine.compute(S.txs); const isins = res.positions.map(p => p.isin);
+    const url = proxy + '/?isins=' + isins.join(',') + '&sym=' + encodeURIComponent(JSON.stringify(S.settings.symOv || {}));
+    const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json(); let n = 0;
+    for (const [k, v] of Object.entries(j)) if (v && v.price > 0) { S.live[k] = v; n++; }
+    S.liveAt = Date.now(); save();
+    if (!auto) flash(`Prezzi aggiornati: ${n}/${isins.length} titoli`);
+  } catch (e) { if (!auto) flash('Aggiornamento prezzi non riuscito: ' + e.message + ' — uso gli ultimi prezzi disponibili', 'er'); }
+  refreshing = false; render();
+}
+setInterval(() => { if (S && !document.hidden && S.settings.proxy) refreshPrices(true); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S && S.settings.proxy && Date.now() - S.liveAt > 60000) refreshPrices(true); });
+
+function donut(items) {
+  const tot = items.reduce((a, b) => a + b.v, 0) || 1; let a0 = -Math.PI / 2; const R = 62, r = 40, C = 70; let p = '';
+  items.forEach((it, i) => { const a1 = a0 + (it.v / tot) * 2 * Math.PI - 1e-4; const big = a1 - a0 > Math.PI ? 1 : 0;
+    const P = (a, rr) => `${(C + rr * Math.cos(a)).toFixed(2)},${(C + rr * Math.sin(a)).toFixed(2)}`;
+    p += `<path d="M${P(a0, R)} A${R},${R} 0 ${big} 1 ${P(a1, R)} L${P(a1, r)} A${r},${r} 0 ${big} 0 ${P(a0, r)}Z" fill="${COLORS[i % 8]}"/>`; a0 = a1 + 1e-4; });
+  return `<svg width="140" height="140" viewBox="0 0 140 140">${p}</svg>`;
+}
+function lineChart(pts, w = 520, h = 170) {
+  if (pts.length < 2) return '<small>Dati insufficienti</small>';
+  const t = d => new Date(d).getTime(); const x0 = t(pts[0].date), x1 = t(pts[pts.length - 1].date) || x0 + 1;
+  const mx = Math.max(...pts.map(p => p.cum)) * 1.05, mn = Math.min(0, ...pts.map(p => p.cum));
+  const X = d => 30 + (t(d) - x0) / ((x1 - x0) || 1) * (w - 40), Y = v => h - 22 - (v - mn) / ((mx - mn) || 1) * (h - 34);
+  let d = `M${X(pts[0].date)},${Y(pts[0].cum)}`; let prev = pts[0].cum;
+  pts.slice(1).forEach(p => { d += ` L${X(p.date)},${Y(prev)} L${X(p.date)},${Y(p.cum)}`; prev = p.cum; });
+  d += ` L${w - 10},${Y(prev)}`;
+  const yl = [0, .5, 1].map(f => { const v = mn + (mx - mn) * f; return `<text x="0" y="${Y(v) + 4}" fill="#8b98b3" font-size="10">${Math.round(v / 1000)}k</text><line x1="30" x2="${w - 10}" y1="${Y(v)}" y2="${Y(v)}" stroke="#243049"/>`; }).join('');
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%">${yl}<path d="${d} L${w - 10},${Y(mn)} L${X(pts[0].date)},${Y(mn)}Z" fill="#34d39922"/><path d="${d}" fill="none" stroke="#34d399" stroke-width="2"/><text x="30" y="${h - 4}" fill="#8b98b3" font-size="10">${pts[0].date}</text><text x="${w - 10}" y="${h - 4}" text-anchor="end" fill="#8b98b3" font-size="10">${pts[pts.length - 1].date}</text></svg>`;
+}
+function bars(items) { const m = Math.max(...items.map(i => i.v), 1); return items.map(i => `<div style="margin:7px 0"><div style="display:flex;justify-content:space-between;font-size:13px"><span>${esc(i.l)}</span><b>${esc(i.t)}</b></div><div class="bar" style="width:${(i.v / m * 100).toFixed(1)}%;background:${i.c || 'var(--bl)'}"></div></div>`).join(''); }
+
+function model() {
+  const res = Engine.compute(S.txs);
+  const val = Engine.valuate(res, S.live, S.settings.manual, S.settings.classOv);
+  return { res, val };
+}
+function vHome(m) {
+  const { res, val } = m; const net = val.total + res.cash; const classes = {};
+  val.rows.forEach(r => classes[r.cls] = (classes[r.cls] || 0) + r.value);
+  const items = Object.entries(classes).map(([k, v]) => ({ k, v })).sort((a, b) => b.v - a.v);
+  const inc = Object.keys({ ...res.income, ...res.interest }).sort().map(y => ({ y, v: (res.income[y] || 0) + (res.interest[y] || 0) }));
+  const ytd = new Date().getFullYear() + '';
+  const ytdInc = (res.income[ytd] || 0) + (res.interest[ytd] || 0);
+  const liveN = val.rows.filter(r => r.src === 'live').length;
+  const gain = net - res.netContrib;
+  return `
+  <div class="hero"><div class="sub">Patrimonio broker (titoli + liquidità)</div><div class="big">${eur(net)}</div>
+   <div class="sub"><span class="${cc(gain)}">${eur(gain)} (${pct(res.netContrib ? gain / res.netContrib : 0)})</span> rispetto ai versamenti netti${val.dayPL ? ` · oggi <span class="${cc(val.dayPL)}">${eur(val.dayPL)}</span>` : ''}</div></div>
+  <div class="grid">
+   <div class="card"><div class="l">Titoli</div><div class="v">${eur(val.total)}</div></div>
+   <div class="card"><div class="l">Liquidità</div><div class="v">${eur(res.cash)}</div></div>
+   <div class="card"><div class="l">Costo di carico</div><div class="v">${eur(val.cost)}</div></div>
+   <div class="card"><div class="l">Plus/minus latente</div><div class="v ${cc(val.pl)}">${eur(val.pl)}</div><small>${pct(val.cost ? val.pl / val.cost : 0)}</small></div>
+   <div class="card"><div class="l">Versamenti netti</div><div class="v">${eur(res.netContrib)}</div></div>
+   <div class="card"><div class="l">Entrate ${ytd}</div><div class="v">${eur(ytdInc)}</div><small>dividendi + interessi</small></div>
+  </div>
+  <div class="two">
+   <div class="card"><h2>Asset allocation</h2><div class="cw">${donut(items)}<div class="legend" style="flex:1;min-width:170px">${items.map((i, n) => `<div><span><span class="dot" style="background:${COLORS[n % 8]}"></span>${esc(i.k)}</span><b>${(i.v / (val.total || 1) * 100).toFixed(1)}%</b></div>`).join('')}</div></div></div>
+   <div class="card"><h2>Versamenti netti cumulati</h2>${lineChart(res.contrib)}</div>
+  </div>
+  <div class="two">
+   <div class="card"><h2>Prime 10 posizioni</h2>${bars(val.rows.slice(0, 10).map(r => ({ l: r.name, t: eur(r.value) + ' · ' + (r.weight * 100).toFixed(1) + '%', v: r.value })))}</div>
+   <div class="card"><h2>Entrate per anno (dividendi + interessi)</h2>${inc.length ? bars(inc.map(i => ({ l: i.y, t: eur(i.v), v: i.v, c: 'var(--ac)' }))) : '<small>Nessuna entrata</small>'}<p><small>Prezzi: ${liveN ? liveN + ' live' : 'nessun prezzo live'} · ${val.rows.length - liveN} da file/manuali.</small></p></div>
+  </div>`;
+}
+function vPos(m) {
+  const { val } = m; let rows = val.rows.filter(r => !q || (r.name + r.isin + r.cls).toLowerCase().includes(q.toLowerCase()));
+  rows.sort((a, b) => ((a[sortK] > b[sortK]) ? 1 : -1) * sortD);
+  const cls = ['ETF azionari', 'Azioni singole', 'Materie prime (ETC)', 'Obbligazionario', 'Liquidità (monetari)'];
+  const th = (k, l) => `<th data-s="${k}">${l}${sortK === k ? (sortD > 0 ? ' ▲' : ' ▼') : ''}</th>`;
+  return `<div class="card"><div class="row"><input type="search" id="q" placeholder="Cerca titolo, ISIN, classe…" value="${esc(q)}" style="flex:1"><span class="pill">${rows.length} posizioni</span></div>
+  <div class="scroll"><table><thead><tr>${th('name', 'Titolo')}${th('shares', 'Q.tà')}${th('avgCost', 'Carico')}${th('px', 'Prezzo')}${th('value', 'Valore')}${th('pl', 'P/L €')}${th('plPct', 'P/L %')}${th('weight', 'Peso')}</tr></thead><tbody>
+  ${rows.map(r => `<tr><td class="nm">${esc(r.name)}<br><small>${r.isin} · ${r.src}</small><br><select data-cls="${r.isin}" style="padding:3px 6px;font-size:12px;margin-top:4px">${cls.map(c => `<option ${c === r.cls ? 'selected' : ''}>${c}</option>`).join('')}</select></td>
+   <td>${r.shares.toLocaleString('it-IT', { maximumFractionDigits: 3 })}</td><td>${r.avgCost.toFixed(2)}</td>
+   <td><input type="number" step="0.0001" data-px="${r.isin}" value="${r.px.toFixed(4)}" style="width:92px;padding:5px 7px"></td>
+   <td><b>${eur(r.value)}</b></td><td class="${cc(r.pl)}">${eur(r.pl)}</td><td class="${cc(r.pl)}">${pct(r.plPct)}</td><td>${(r.weight * 100).toFixed(1)}%</td></tr>`).join('')}
+  </tbody></table></div><small>Puoi correggere a mano un prezzo (campo "Prezzo"): resta come prezzo manuale finché non arriva un prezzo live.</small></div>`;
+}
+function vInc(m) {
+  const { res } = m; const dist = S.txs.filter(t => t.status === 'Executed' && t.type === 'Distribution').slice().reverse();
+  const ys = [...new Set([...Object.keys(res.income), ...Object.keys(res.interest)])].sort();
+  return `<div class="card"><h2>Riepilogo entrate</h2><table><thead><tr><th>Anno</th><th>Dividendi</th><th>Interessi</th><th>Totale</th></tr></thead><tbody>
+  ${ys.map(y => `<tr><td>${y}</td><td>${eur(res.income[y] || 0, 2)}</td><td>${eur(res.interest[y] || 0, 2)}</td><td><b>${eur((res.income[y] || 0) + (res.interest[y] || 0), 2)}</b></td></tr>`).join('')}</tbody></table>
+  <p><small>Imposte indicate nella colonna "tax" del file: ${eur(res.distTax, 2)} · Commissioni: ${eur(-res.fees, 2)}. L'importo dei dividendi è quello accreditato nel file: da confermare se sia già netto d'imposta.</small></p></div>
+  <div class="card" style="margin-top:12px"><h2>Ultime distribuzioni</h2><div class="scroll"><table><thead><tr><th>Data</th><th>Titolo</th><th>Importo</th><th>Imposta</th></tr></thead><tbody>
+  ${dist.slice(0, 60).map(t => `<tr><td>${t.date}</td><td class="nm">${esc(t.desc)}</td><td>${eur(t.amount, 2)}</td><td>${eur(t.tax, 2)}</td></tr>`).join('')}</tbody></table></div></div>`;
+}
+function vTx() {
+  const f = q.toLowerCase(); const rows = S.txs.filter(t => !f || (t.desc + t.type + t.isin + t.date).toLowerCase().includes(f)).slice().reverse().slice(0, 300);
+  return `<div class="card"><div class="row"><input type="search" id="q" placeholder="Filtra movimenti…" value="${esc(q)}" style="flex:1"><span class="pill">${S.txs.length} totali</span></div><div class="scroll"><table><thead><tr><th>Data</th><th>Tipo</th><th>Descrizione</th><th>Q.tà</th><th>Importo</th><th>Stato</th></tr></thead><tbody>
+  ${rows.map(t => `<tr><td>${t.date}</td><td>${esc(t.type)}</td><td class="nm">${esc(t.desc)}</td><td>${t.shares || ''}</td><td class="${cc(t.amount)}">${t.amount ? eur(t.amount, 2) : ''}</td><td>${esc(t.status)}</td></tr>`).join('')}</tbody></table></div><small>Mostrati gli ultimi 300 movimenti.</small></div>`;
+}
+function vSet(m) {
+  const { res } = m; const ok = Math.abs(res.recon) < 0.05;
+  return `<div class="card"><h2>1 · Importa movimenti dal broker</h2>
+   <p><small>Scalable → Transazioni → Esporta CSV. Puoi importare più volte: i movimenti già presenti vengono ignorati.</small></p>
+   <div class="row"><input type="file" id="csv" accept=".csv,text/csv"></div></div>
+  <div class="card" style="margin-top:12px"><h2>2 · Quadratura dei dati</h2>
+   <div class="msg ${ok ? 'ok' : 'er'}">${ok ? '✔ Il libro mastro quadra al centesimo' : '✖ Scarto di ' + eur(res.recon, 2)}: versamenti netti + entrate − costi + plusvalenze realizzate = costo di carico + liquidità.</div>
+   <small>${res.nTx} movimenti · periodo ${res.period[0]} → ${res.period[1]} · liquidità calcolata ${eur(res.cash, 2)} (confrontala con il saldo mostrato dal broker).</small>
+   ${res.flags.length ? `<ul class="fl">${res.flags.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}</div>
+  <div class="card" style="margin-top:12px"><h2>3 · Prezzi live (opzionale)</h2>
+   <p><small>Indirizzo del tuo servizio prezzi gratuito (vedi guida). Senza, il valore usa l'ultimo prezzo presente nel file o quello inserito a mano.</small></p>
+   <input type="text" id="proxy" placeholder="https://cockpit-prezzi.tuonome.workers.dev" value="${esc(S.settings.proxy)}">
+   <div class="row"><button class="btn p" id="savep">Salva e aggiorna</button><span class="pill ${S.liveAt ? 'live' : ''}">${S.liveAt ? 'ultimo agg. ' + new Date(S.liveAt).toLocaleTimeString('it-IT') : 'mai aggiornato'}</span></div></div>
+  <div class="card" style="margin-top:12px"><h2>4 · Backup e sicurezza</h2>
+   <p><small>I dati sono cifrati (AES-256) con la tua password e restano su questo dispositivo. Su iPhone installa l'app con "Aggiungi a Home" e fai un backup ogni tanto: Safari può cancellare i dati dei siti non usati.</small></p>
+   <div class="row"><button class="btn" id="bk">Scarica backup cifrato</button><input type="file" id="rs" accept=".json,.cockpit" style="max-width:240px"><button class="btn d" id="wipe">Cancella tutto</button></div></div>`;
+}
+function vLock(first) {
+  return `<div class="lock"><div class="card"><div style="font-size:42px">📈</div><h2 style="color:var(--tx);font-size:20px">Cockpit Patrimonio</h2>
+  <p class="mu">${first ? 'Scegli una password per cifrare i tuoi dati. Non è recuperabile: conservala bene.' : 'Inserisci la password per sbloccare.'}</p>
+  <input type="password" id="pw" placeholder="Password" autocomplete="${first ? 'new-password' : 'current-password'}">
+  ${first ? '<div style="height:8px"></div><input type="password" id="pw2" placeholder="Ripeti password">' : ''}
+  <div style="height:12px"></div><button class="btn p" id="go" style="width:100%">${first ? 'Crea' : 'Sblocca'}</button>${msg ? `<div class="msg ${msg.k}">${esc(msg.t)}</div>` : ''}</div></div>`;
+}
+
+function render() {
+  const app = $('#app');
+  if (!S) { const first = !localStorage.getItem(LS); app.innerHTML = vLock(first); bindLock(first); return; }
+  const m = model();
+  const names = { home: ['◉', 'Home'], pos: ['☰', 'Posizioni'], inc: ['€', 'Entrate'], tx: ['⇄', 'Movimenti'], set: ['⚙', 'Gestione'] };
+  const empty = !S.txs.length && tab !== 'set';
+  const live = S.liveAt && Date.now() - S.liveAt < 15 * 60000;
+  app.innerHTML = `<div class="wrap"><div class="top"><h1>Cockpit patrimonio</h1><div><span class="pill ${live ? 'live' : 'warn'}">${refreshing ? 'aggiorno…' : live ? '● prezzi live' : 'prezzi da file'}</span> <button class="btn" id="rf" style="padding:4px 10px">↻</button></div></div>
+   ${msg ? `<div class="msg ${msg.k}">${esc(msg.t)}</div>` : ''}
+   ${empty ? '<div class="card">Nessun dato: vai in <b>Gestione</b> e importa il CSV del broker.</div>' : tab === 'home' ? vHome(m) : tab === 'pos' ? vPos(m) : tab === 'inc' ? vInc(m) : tab === 'tx' ? vTx() : vSet(m)}</div>
+   <nav class="tabs">${Object.entries(names).map(([k, [i, l]]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}"><div style="font-size:17px">${i}</div>${l}</button>`).join('')}</nav>`;
+  bind();
+}
+function bindLock(first) {
+  const go = async () => {
+    const pw = $('#pw').value; if (pw.length < 6) return flash('Minimo 6 caratteri', 'er');
+    try {
+      if (first) { if (pw !== $('#pw2').value) return flash('Le password non coincidono', 'er'); SALT = crypto.getRandomValues(new Uint8Array(16)); KEY = await deriveKey(pw, SALT); S = emptyState(); localStorage.setItem(LS, await encrypt(S, KEY, SALT)); }
+      else { const r = await decryptBlob(localStorage.getItem(LS), pw); S = r.state; KEY = r.key; SALT = r.salt; }
+      msg = null; render(); if (S.settings.proxy) refreshPrices(true);
+    } catch (e) { flash('Password errata o dati non leggibili', 'er'); }
+  };
+  $('#go').onclick = go; $('#pw').onkeydown = e => { if (e.key === 'Enter') go(); };
+}
+function bind() {
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.t; q = ''; render(); window.scrollTo(0, 0); });
+  $('#rf').onclick = () => S.settings.proxy ? refreshPrices(false) : flash('Imposta prima l\'indirizzo del servizio prezzi in Gestione', 'er');
+  const qi = $('#q'); if (qi) qi.oninput = e => { q = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
+  document.querySelectorAll('th[data-s]').forEach(h => h.onclick = () => { const k = h.dataset.s; if (sortK === k) sortD *= -1; else { sortK = k; sortD = k === 'name' ? 1 : -1; } render(); });
+  document.querySelectorAll('select[data-cls]').forEach(s => s.onchange = () => { S.settings.classOv[s.dataset.cls] = s.value; save(); render(); });
+  document.querySelectorAll('input[data-px]').forEach(i => i.onchange = () => { const v = parseFloat(i.value); if (v > 0) { S.settings.manual[i.dataset.px] = { price: v, date: new Date().toISOString().slice(0, 10) }; delete S.live[i.dataset.px]; save(); render(); } });
+  const csv = $('#csv'); if (csv) csv.onchange = async e => { const f = e.target.files[0]; if (!f) return; const rows = Engine.parseCSV(await f.text()); const r = Engine.mergeTx(S.txs, rows); save(); flash(`Importati ${r.added} nuovi movimenti (${r.skipped} già presenti)`); };
+  const sp = $('#savep'); if (sp) sp.onclick = () => { S.settings.proxy = $('#proxy').value.trim(); save(); refreshPrices(false); };
+  const bk = $('#bk'); if (bk) bk.onclick = async () => { const blob = new Blob([await encrypt(S, KEY, SALT)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'cockpit-backup-' + new Date().toISOString().slice(0, 10) + '.cockpit'; a.click(); };
+  const rs = $('#rs'); if (rs) rs.onchange = async e => { const f = e.target.files[0]; if (!f) return; const pw = prompt('Password del backup:'); if (!pw) return; try { const r = await decryptBlob(await f.text(), pw); S = r.state; KEY = r.key; SALT = r.salt; save(); flash('Backup ripristinato'); } catch { flash('Password errata o file non valido', 'er'); } };
+  const wp = $('#wipe'); if (wp) wp.onclick = () => { if (confirm('Cancellare TUTTI i dati da questo dispositivo?')) { localStorage.removeItem(LS); S = null; KEY = null; render(); } };
+}
+render();
+})();
+</script>
+</body>
+</html>
