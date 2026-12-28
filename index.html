@@ -16,6 +16,7 @@
 body{padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(70px + env(safe-area-inset-bottom)) env(safe-area-inset-left)}
 .wrap{max-width:1180px;margin:0 auto;padding:14px}
 h1{font-size:15px;margin:0;color:var(--mu);font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.ver{font-size:11px;font-weight:600;letter-spacing:.02em;text-transform:none;color:var(--ac);border:1px solid #1f6f55;border-radius:99px;padding:1px 8px;margin-left:6px;vertical-align:middle}
 .top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
 .pill{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--card2);color:var(--mu);border:1px solid var(--line)}
 .pill.live{color:var(--ac);border-color:#1f6f55}.pill.warn{color:var(--am);border-color:#7a5b12}
@@ -43,8 +44,9 @@ td.nm{white-space:normal;min-width:190px;max-width:230px}
 .pt tfoot td{font-weight:700;border-top:2px solid var(--line);border-bottom:0;position:static;background:transparent}
 .pt tfoot td:first-child{position:sticky;background:var(--card)}
 .isin{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:var(--mu)}
+.qt{font-size:12px;line-height:1.3}.qt small{display:block}
 .src{font-size:11px;padding:1px 7px;border-radius:99px;border:1px solid var(--line);color:var(--mu)}
-.src.live{color:var(--ac);border-color:#1f6f55}.src.manuale{color:var(--am);border-color:#7a5b12}.src.costo{color:var(--ng);border-color:#7a2a2a}
+.src.live{color:var(--ac);border-color:#1f6f55}.src.manuale{color:var(--am);border-color:#7a5b12}.src.costo{color:var(--ng);border-color:#7a2a2a}.src.ultimo{color:var(--am);border-color:#7a5b12}
 .tabs{position:fixed;left:0;right:0;bottom:0;display:flex;background:#0d1526ee;backdrop-filter:blur(10px);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
 .tabs button{flex:1;background:none;border:0;color:var(--mu);padding:11px 2px 10px;font-size:11.5px}
 .tabs button.on{color:var(--ac);font-weight:700}
@@ -68,7 +70,7 @@ input[type=text],input[type=password],input[type=search],input[type=number]{widt
 .lock{max-width:380px;margin:12vh auto;text-align:center}
 .lock .card{padding:22px}
 .msg{font-size:13px;padding:9px 12px;border-radius:10px;background:var(--card2);margin:8px 0}
-.msg.ok{color:var(--ac)}.msg.er{color:var(--ng)}
+.msg.ok{color:var(--ac)}.msg.er{color:var(--ng)}.msg.wa{color:var(--am)}
 small{color:var(--mu)}
 ul.fl{margin:6px 0 0 18px;padding:0;color:var(--am);font-size:13px}
 .cw{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
@@ -83,6 +85,7 @@ ul.fl{margin:6px 0 0 18px;padding:0;color:var(--am);font-size:13px}
 /* ===== ENGINE: parsing, ledger, posizioni, KPI (nessuna dipendenza) ===== */
 const Engine = (() => {
   const EPS = 1e-6;
+  const FRESH_MS = 90 * 60 * 1000;   // un prezzo è "live" se più recente di 90 minuti
   const num = s => { if (s == null) return 0; s = String(s).trim(); if (!s) return 0; return parseFloat(s.replace(/\./g, '').replace(',', '.')) || 0; };
 
   function parseCSV(text) {
@@ -190,24 +193,32 @@ const Engine = (() => {
     return { recon, posCost, positions, cash, income, interest, fees, taxes, distTax, realized, netContrib: cum, contrib, flows: ext, flags, period: [dates[0] || '—', dates[dates.length - 1] || '—'], nTx: txs.length };
   }
 
-  function valuate(res, live, manual, classOv) {
-    let total = 0, cost = 0, dayPL = 0;
+  // valorizzazione: prezzo live (se recente) > ultimo prezzo di mercato (non recente) > manuale > ultimo prezzo del file > costo
+  function valuate(res, live, manual, classOv, nowMs) {
+    const now = nowMs || Date.now(), today = new Date(now).toDateString();
+    let total = 0, cost = 0, dayPL = 0, liveN = 0, staleN = 0;
     const rows = res.positions.map(p => {
       const lv = live[p.isin], mn = manual[p.isin];
-      let px = p.lastPx, src = 'file', ts = p.lastDate;
-      if (!(px > 0)) { px = p.cost / p.shares; src = 'costo'; ts = ''; }
-      if (mn) { px = mn.price; src = 'manuale'; ts = mn.date; }
-      if (lv && lv.price) { px = lv.price; src = 'live'; ts = lv.time; }
+      let px = p.lastPx, src = 'file', ts = p.lastDate, tsn = p.lastDate ? Date.parse(p.lastDate) || 0 : 0, sym = '', cur = '';
+      if (!(px > 0)) { px = p.cost / p.shares; src = 'costo'; ts = ''; tsn = 0; }
+      if (mn) { px = mn.price; src = 'manuale'; ts = mn.date; tsn = Date.parse(mn.date) || 0; }
+      if (lv && lv.price) {
+        px = lv.price; ts = lv.time; tsn = lv.time || 0; sym = lv.symbol || ''; cur = lv.currency || '';
+        const fresh = tsn > 0 && (now - tsn) <= FRESH_MS;
+        src = fresh ? 'live' : 'ultimo';
+        if (fresh) liveN++; else staleN++;
+        // variazione di giornata solo se il prezzo è di oggi e recente
+        if (fresh && lv.prevClose && new Date(tsn).toDateString() === today) dayPL += (lv.price - lv.prevClose) * p.shares;
+      }
       const value = px * p.shares, pl = value - p.cost;
       const cls = classOv[p.isin] || p.cls;
       total += value; cost += p.cost;
-      if (lv && lv.prevClose) dayPL += (lv.price - lv.prevClose) * p.shares;
-      return { ...p, px, src, ts, value, pl, plPct: p.cost > 0 ? pl / p.cost : 0, cls };
+      return { ...p, px, src, ts, tsn, sym, cur, value, pl, plPct: p.cost > 0 ? pl / p.cost : 0, cls };
     }).sort((a, b) => b.value - a.value);
     rows.forEach(r => r.weight = total ? r.value / total : 0);
-    return { rows, total, cost, pl: total - cost, dayPL };
+    return { rows, total, cost, pl: total - cost, dayPL, liveN, staleN };
   }
-  return { parseCSV, normalize, mergeTx, compute, valuate, classify, num };
+  return { parseCSV, normalize, mergeTx, compute, valuate, classify, num, FRESH_MS };
 })();
 
 
@@ -215,6 +226,7 @@ const Engine = (() => {
 <script>
 (() => {
 'use strict';
+const VERSION = '1.2', BUILD = '28/12/2026';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -232,6 +244,9 @@ const pct = (n, d = 1) => (n >= 0 ? '+' : '−') + fmt(Math.abs(n * 100), d, d) 
 const pctPlain = (n, d = 1) => fmt(n * 100, d, d) + '%';
 const cc = n => n >= 0 ? 'pos' : 'neg';
 const fmtD = d => d ? d.split('-').reverse().join('/') : '';
+const p2 = n => String(n).padStart(2, '0');
+const fmtT = ms => { const d = new Date(ms); return p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+const fmtAt = ms => { const d = new Date(ms), t = new Date(); return d.toDateString() === t.toDateString() ? 'oggi ' + fmtT(ms) : p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + ' ' + fmtT(ms); };
 // legge numeri scritti all'italiana ("12.345,67 €"); dotDec=true: il punto senza virgola è un decimale (prezzi)
 const parseIt = (s, dotDec) => {
   s = String(s ?? '').replace(/[€\s\u00A0]/g, ''); if (!s) return NaN;
@@ -243,7 +258,7 @@ const COLORS = ['#34d399', '#60a5fa', '#a78bfa', '#fbbf24', '#f472b6', '#22d3ee'
 const CATS = ['Conto corrente', 'Conto deposito', 'Contanti', 'Collezionismo', 'Altro'];
 const TIPI = ['ETF azionari', 'Azioni singole', 'Materie prime (ETC)', 'Obbligazionario', 'Liquidità (monetari)'];
 const REFRESH_MS = 10 * 60 * 1000;   // aggiornamento prezzi: ogni 10 minuti
-const BATCH = 10;                    // titoli per richiesta (limite Cloudflare Free: 50 chiamate esterne per richiesta)
+const BATCH = 6;                     // titoli per richiesta (limite Cloudflare Free: 50 chiamate esterne per richiesta)
 
 const b64 = u => { const a = new Uint8Array(u); let s = ''; for (let i = 0; i < a.length; i += 8192) s += String.fromCharCode.apply(null, a.subarray(i, i + 8192)); return btoa(s); };
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -265,7 +280,7 @@ async function decryptBlob(blob, pass) {
 const LS = 'cockpit.enc.v1';
 let S = null, KEY = null, SALT = null, tab = 'home', sortK = 'value', sortD = -1, q = '', refreshing = false, msg = null, saveT = null;
 const emptyState = () => ({ v: 1, txs: [], accounts: [], settings: { proxy: '', symOv: {}, symCache: {}, classOv: {}, manual: {} }, live: {}, liveAt: 0 });
-function migrate(s) { // compatibile con i dati già salvati dalla versione precedente
+function migrate(s) { // compatibile con i dati già salvati dalle versioni precedenti
   s.accounts = s.accounts || []; s.live = s.live || {}; s.txs = s.txs || [];
   s.settings = Object.assign({ proxy: '', symOv: {}, symCache: {}, classOv: {}, manual: {} }, s.settings || {});
   s.settings.symCache = s.settings.symCache || {};
@@ -350,16 +365,18 @@ function vHome(m) {
   const inc = Object.keys({ ...res.income, ...res.interest }).sort().map(y => ({ y, v: (res.income[y] || 0) + (res.interest[y] || 0) }));
   const ytd = new Date().getFullYear() + '';
   const ytdInc = (res.income[ytd] || 0) + (res.interest[ytd] || 0);
-  const liveN = val.rows.filter(r => r.src === 'live').length;
   const gain = val.total + res.cash - res.netContrib;
   const grp = (label, v, subs, emptyTxt, color) => `<div class="grp"><div class="h"><span><span class="dot" style="background:${color}"></span>${label}</span><span>${eur(v)} · ${pctPlain(v / T)}</span></div>
     ${subs.length ? subs.map(s => `<div class="s"><span>${esc(s[0])}</span><span>${eur(s[1])}</span></div>`).join('') : `<div class="s"><span>${emptyTxt}</span><span></span></div>`}
     <div class="bar" style="width:${Math.max(0, v / T * 100).toFixed(1)}%;background:${color}"></div></div>`;
   const liqSubs = [['Conto investimenti (broker)', res.cash], ...m.cc_.map(a => [a.name, a.balance]), ...m.cash_.map(a => [a.name, a.balance])];
   const inTot = m.inflow.reduce((a, b) => a + b.amount, 0);
+  const priceInfo = S.liveAt
+    ? `prezzi aggiornati alle ${fmtT(S.liveAt)}` + (val.staleN ? ` · <span style="color:var(--am)">${val.staleN} titoli con ultimo prezzo non recente (mercato chiuso o dato in ritardo)</span>` : '')
+    : 'prezzi da file (nessun aggiornamento live)';
   return `
   <div class="hero"><div class="sub">Patrimonio totale</div><div class="big">${eur(m.total)}</div>
-   <div class="sub">${val.dayPL ? `Oggi sui titoli <span class="${cc(val.dayPL)}">${eur(val.dayPL)}</span> · ` : ''}${S.liveAt ? 'prezzi aggiornati alle ' + new Date(S.liveAt).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : 'prezzi da file (nessun aggiornamento live)'}</div></div>
+   <div class="sub">${val.dayPL ? `Oggi sui titoli <span class="${cc(val.dayPL)}">${eur(val.dayPL)}</span> · ` : ''}${priceInfo}</div></div>
   <div class="two">
    <div class="card"><h2>Da cosa è composto</h2>
     ${grp('Titoli (conto investimenti)', val.total, [], '', COLORS[0])}
@@ -384,26 +401,31 @@ function vHome(m) {
   </div>
   <div class="two">
    <div class="card"><h2>Versamenti netti cumulati</h2>${lineChart(res.contrib)}</div>
-   <div class="card"><h2>Entrate per anno (dividendi + interessi)</h2>${inc.length ? bars(inc.map(i => ({ l: i.y, t: eur(i.v), v: i.v, c: 'var(--ac)' }))) : '<small>Nessuna entrata</small>'}<p><small>Prezzi: ${liveN ? liveN + ' live' : 'nessun prezzo live'} · ${val.rows.length - liveN} da file/manuali.</small></p></div>
+   <div class="card"><h2>Entrate per anno (dividendi + interessi)</h2>${inc.length ? bars(inc.map(i => ({ l: i.y, t: eur(i.v), v: i.v, c: 'var(--ac)' }))) : '<small>Nessuna entrata</small>'}<p><small>Prezzi: ${val.liveN} live · ${val.staleN} non recenti · ${val.rows.length - val.liveN - val.staleN} da file/manuali.</small></p></div>
   </div>
   <div class="card"><h2>Prime 10 posizioni</h2>${bars(val.rows.slice(0, 10).map(r => ({ l: r.name, t: eur(r.value) + ' · ' + pctPlain(r.weight), v: r.value })))}</div>`;
 }
-const SRC = { live: 'live', file: 'file', manuale: 'manuale', costo: 'costo' };
+const SRC = { live: 'live', ultimo: 'ultimo prezzo', file: 'file', manuale: 'manuale', costo: 'costo' };
+const SRC_TIP = { live: 'Prezzo scaricato e recente (meno di 90 minuti)', ultimo: 'Prezzo scaricato ma non recente: mercato chiuso o dato in ritardo', file: 'Ultimo prezzo presente nel CSV del broker', manuale: 'Inserito da te', costo: 'Prezzo non disponibile: valorizzato al costo' };
 function vPos(m) {
-  const { val } = m; let rows = val.rows.filter(r => !q || (r.name + r.isin + r.cls).toLowerCase().includes(q.toLowerCase()));
+  const { val } = m; let rows = val.rows.filter(r => !q || (r.name + r.isin + r.cls + r.sym).toLowerCase().includes(q.toLowerCase()));
   rows.sort((a, b) => { const x = a[sortK], y = b[sortK]; return (typeof x === 'string' ? x.localeCompare(y, 'it') : (x > y ? 1 : x < y ? -1 : 0)) * sortD; });
   const th = (k, l, left) => `<th data-s="${k}" class="${left ? 'tl' : ''}">${l}${sortK === k ? (sortD > 0 ? ' ▲' : ' ▼') : ''}</th>`;
   const tV = rows.reduce((a, r) => a + r.value, 0), tC = rows.reduce((a, r) => a + r.cost, 0), tP = tV - tC;
+  const qcell = r => (r.src === 'live' || r.src === 'ultimo')
+    ? `<div class="qt">${esc(r.sym)}${r.cur && r.cur !== 'EUR' ? ` · ${esc(r.cur)}→€` : ''}<small>${fmtAt(r.tsn)}</small></div>`
+    : `<div class="qt"><small>${r.ts ? (r.src === 'file' || r.src === 'manuale' ? fmtD(r.ts) : '') : ''}</small></div>`;
   return `<div class="card"><div class="row"><input type="search" id="q" placeholder="Cerca titolo, ISIN, tipo…" value="${esc(q)}" style="flex:1"><span class="pill">${rows.length} posizioni</span></div>
-  <div class="scroll"><table class="pt"><thead><tr>${th('name', 'Titolo', 1)}${th('isin', 'ISIN', 1)}${th('cls', 'Tipo', 1)}${th('shares', 'Q.tà')}${th('avgCost', 'Carico medio')}${th('px', 'Prezzo')}${th('src', 'Fonte', 1)}${th('value', 'Valore')}${th('pl', 'P/L €')}${th('plPct', 'P/L %')}${th('weight', 'Peso')}</tr></thead><tbody>
+  <div class="scroll"><table class="pt"><thead><tr>${th('name', 'Titolo', 1)}${th('isin', 'ISIN', 1)}${th('cls', 'Tipo', 1)}${th('shares', 'Q.tà')}${th('avgCost', 'Carico medio')}${th('px', 'Prezzo')}${th('src', 'Fonte', 1)}${th('tsn', 'Quotazione', 1)}${th('value', 'Valore')}${th('pl', 'P/L €')}${th('plPct', 'P/L %')}${th('weight', 'Peso')}</tr></thead><tbody>
   ${rows.map(r => `<tr><td title="${esc(r.name)}">${esc(r.name)}</td><td class="tl isin">${r.isin}</td>
    <td class="tl"><select data-cls="${r.isin}">${TIPI.map(c => `<option ${c === r.cls ? 'selected' : ''}>${c}</option>`).join('')}</select></td>
    <td>${fmt(r.shares, 0, 3)}</td><td>${eur(r.avgCost, 2)}</td>
    <td><input type="text" inputmode="decimal" class="px" data-px="${r.isin}" value="${eurPx(r.px)}"></td>
-   <td class="tl"><span class="src ${r.src}">${SRC[r.src] || r.src}</span></td>
+   <td class="tl"><span class="src ${r.src}" title="${esc(SRC_TIP[r.src] || '')}">${SRC[r.src] || r.src}</span></td>
+   <td class="tl">${qcell(r)}</td>
    <td><b>${eur(r.value, 2)}</b></td><td class="${cc(r.pl)}">${eur(r.pl, 2)}</td><td class="${cc(r.pl)}">${pct(r.plPct)}</td><td>${pctPlain(r.weight)}</td></tr>`).join('')}
-  </tbody><tfoot><tr><td>Totale</td><td></td><td></td><td></td><td>${eur(tC, 2)}</td><td></td><td></td><td>${eur(tV, 2)}</td><td class="${cc(tP)}">${eur(tP, 2)}</td><td class="${cc(tP)}">${pct(tC ? tP / tC : 0)}</td><td></td></tr></tfoot></table></div>
-  <small>Fonte: live = prezzo scaricato · file = ultimo prezzo presente nel CSV · manuale = inserito da te · costo = prezzo non disponibile, valorizzato al costo. Puoi correggere un prezzo scrivendolo nel campo (es. 130,16).</small></div>`;
+  </tbody><tfoot><tr><td>Totale</td><td></td><td></td><td></td><td>${eur(tC, 2)}</td><td></td><td></td><td></td><td>${eur(tV, 2)}</td><td class="${cc(tP)}">${eur(tP, 2)}</td><td class="${cc(tP)}">${pct(tC ? tP / tC : 0)}</td><td></td></tr></tfoot></table></div>
+  <small>Fonte: <b>live</b> = prezzo scaricato negli ultimi 90 minuti · <b>ultimo prezzo</b> = scaricato ma non recente (mercato chiuso o dato in ritardo) · <b>file</b> = ultimo prezzo presente nel CSV · <b>manuale</b> = inserito da te · <b>costo</b> = prezzo non disponibile. La colonna Quotazione mostra il simbolo usato, la valuta originale (→€ = convertito in euro) e l'orario dell'ultimo scambio. Puoi correggere un prezzo scrivendolo nel campo (es. 130,16).</small></div>`;
 }
 function vInc(m) {
   const { res } = m; const dist = S.txs.filter(t => t.status === 'Executed' && t.type === 'Distribution').slice().reverse();
@@ -446,17 +468,18 @@ function vSet(m) {
   <div class="card" style="margin-top:12px"><h2>4 · Prezzi live (opzionale)</h2>
    <p><small>Indirizzo del tuo servizio prezzi gratuito. Aggiornamento automatico ogni 10 minuti, a app aperta. Senza servizio, il valore usa l'ultimo prezzo presente nel file o quello inserito a mano.</small></p>
    <input type="text" id="proxy" placeholder="https://cockpit-prezzi.tuonome.workers.dev" value="${esc(S.settings.proxy)}">
-   <div class="row"><button class="btn p" id="savep">Salva e aggiorna</button><span class="pill ${S.liveAt ? 'live' : ''}">${S.liveAt ? 'ultimo agg. ' + new Date(S.liveAt).toLocaleTimeString('it-IT') : 'mai aggiornato'}</span></div></div>
+   <div class="row"><button class="btn p" id="savep">Salva e aggiorna</button><span class="pill ${S.liveAt ? 'live' : ''}">${S.liveAt ? 'ultimo agg. ' + fmtT(S.liveAt) : 'mai aggiornato'}</span></div></div>
   <div class="card" style="margin-top:12px"><h2>5 · Backup e sicurezza</h2>
    <p><small>I dati sono cifrati (AES-256) con la tua password e restano su questo dispositivo. Su iPhone installa l'app con "Aggiungi a Home" e fai un backup ogni tanto: Safari può cancellare i dati dei siti non usati.</small></p>
-   <div class="row"><button class="btn" id="bk">Scarica backup cifrato</button><input type="file" id="rs" accept=".json,.cockpit" style="max-width:240px"><button class="btn d" id="wipe">Cancella tutto</button></div></div>`;
+   <div class="row"><button class="btn" id="bk">Scarica backup cifrato</button><input type="file" id="rs" accept=".json,.cockpit" style="max-width:240px"><button class="btn d" id="wipe">Cancella tutto</button></div></div>
+  <p style="text-align:center"><small>Cockpit Patrimonio · versione ${VERSION} (${BUILD})</small></p>`;
 }
 function vLock(first) {
   return `<div class="lock"><div class="card"><div style="font-size:42px">📈</div><h2 style="color:var(--tx);font-size:20px">Cockpit Patrimonio</h2>
   <p class="mu">${first ? 'Scegli una password per cifrare i tuoi dati. Non è recuperabile: conservala bene.' : 'Inserisci la password per sbloccare.'}</p>
   <input type="password" id="pw" placeholder="Password" autocomplete="${first ? 'new-password' : 'current-password'}">
   ${first ? '<div style="height:8px"></div><input type="password" id="pw2" placeholder="Ripeti password">' : ''}
-  <div style="height:12px"></div><button class="btn p" id="go" style="width:100%">${first ? 'Crea' : 'Sblocca'}</button>${msg ? `<div class="msg ${msg.k}">${esc(msg.t)}</div>` : ''}</div></div>`;
+  <div style="height:12px"></div><button class="btn p" id="go" style="width:100%">${first ? 'Crea' : 'Sblocca'}</button>${msg ? `<div class="msg ${msg.k}">${esc(msg.t)}</div>` : ''}<p><small>versione ${VERSION}</small></p></div></div>`;
 }
 
 /* ---------- render ---------- */
@@ -466,8 +489,12 @@ function render() {
   const m = model();
   const names = { home: ['◉', 'Home'], pos: ['☰', 'Posizioni'], inc: ['€', 'Entrate'], tx: ['⇄', 'Movimenti'], set: ['⚙', 'Gestione'] };
   const empty = !S.txs.length && ['pos', 'inc', 'tx'].includes(tab);
-  const live = S.liveAt && Date.now() - S.liveAt < REFRESH_MS * 1.5;
-  app.innerHTML = `<div class="wrap"><div class="top"><h1>Cockpit patrimonio</h1><div><span class="pill ${live ? 'live' : 'warn'}">${refreshing ? 'aggiorno…' : live ? '● prezzi live' : 'prezzi da file'}</span> <button class="btn" id="rf" style="padding:4px 10px">↻</button></div></div>
+  const v = m.val;
+  const pill = refreshing ? ['', 'aggiorno…']
+    : v.liveN > 0 ? ['live', '● prezzi live' + (v.staleN ? ` · ${v.staleN} non recenti` : '')]
+    : v.staleN > 0 ? ['warn', 'ultimi prezzi di mercato (non recenti)']
+    : ['warn', 'prezzi da file'];
+  app.innerHTML = `<div class="wrap"><div class="top"><h1>Cockpit patrimonio <span class="ver" title="Versione ${VERSION} · ${BUILD}">v${VERSION}</span></h1><div><span class="pill ${pill[0]}">${pill[1]}</span> <button class="btn" id="rf" style="padding:4px 10px">↻</button></div></div>
    ${msg ? `<div class="msg ${msg.k}">${esc(msg.t)}</div>` : ''}
    ${empty ? '<div class="card">Nessun dato: vai in <b>Gestione</b> e importa il CSV del broker.</div>' : tab === 'home' ? vHome(m) : tab === 'pos' ? vPos(m) : tab === 'inc' ? vInc(m) : tab === 'tx' ? vTx() : vSet(m)}</div>
    <nav class="tabs">${Object.entries(names).map(([k, [i, l]]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}"><div style="font-size:17px">${i}</div>${l}</button>`).join('')}</nav>`;
